@@ -489,8 +489,8 @@ dialog input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--o
  <p id="editSource"></p>
  <div class="fields"><label>Pad name<input id="clipName" maxlength="20" autocomplete="off"></label><label>Play mode<select id="mode"><option value="once">One shot</option><option value="loop">Loop</option></select></label></div>
  <div id="trim"><canvas></canvas><div id="selection"></div></div>
- <div class="trimrow"><label for="clipIn">Start</label><input id="clipIn" type="range" min="0" step=".001"><input id="startSecs" type="number" min="0" step=".001" aria-label="Start in seconds"></div>
- <div class="trimrow"><label for="clipOut">End</label><input id="clipOut" type="range" min="0" step=".001"><input id="endSecs" type="number" min="0" step=".001" aria-label="End in seconds"></div>
+ <div class="trimrow"><label for="clipIn">Start</label><input id="clipIn" type="range" min="0" step="any"><input id="startSecs" type="number" min="0" step=".001" aria-label="Start in seconds"></div>
+ <div class="trimrow"><label for="clipOut">End</label><input id="clipOut" type="range" min="0" step="any"><input id="endSecs" type="number" min="0" step=".001" aria-label="End in seconds"></div>
  <div class="trimrow"><label for="clipVol">Level</label><input id="clipVol" type="range" min="0" max="160"><span id="level"></span></div>
  <div class="editTools"><button id="preview" class="hardware">Preview</button><select id="snap" aria-label="Set trim length"><option value="0">Free length</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option><option value="16">4 bars</option><option value="32">8 bars</option></select><button id="exportClip">Save WAV</button></div>
  <div class="editTools"><label for="slot">My mix</label><select id="slot"></select><button class="hardware accent" id="copy">Add to pad</button></div>
@@ -649,7 +649,7 @@ function trigger(p){
  }
  const buf=padBuffer(p);
  if(p.loop&&origin===null){origin=ctx.currentTime;clockBpm=p.bpm}
- const speed=p.loop&&locked&&p.beats?tempo()/p.bpm:1;
+ const speed=p.loop&&locked&&p.beats?tempo()*buf.duration/(60*p.beats):1;
  const offset=p.loop&&locked&&p.beats?(ctx.currentTime-origin)%(buf.duration/speed):0;
  const v=source(buf,0,buf.duration,p.loop,offset,(p.level??1)*(part ? .84 : 1),speed);
  v.p=p;active.set(p.id,v);
@@ -1405,18 +1405,19 @@ $('#endSecs').onchange=()=>{$('#clipOut').value=$('#endSecs').value;trimChanged(
 $('#clipVol').oninput=()=>trimChanged();$('#mode').onchange=stopPreview;
 $('#snap').onchange=()=>{
  const {p,b}=editData,n=+$('#snap').value;if(!n)return;
- const dur=60*n/p.bpm;
+ const size=Math.round(b.sampleRate*60*n/p.bpm),dur=size/b.sampleRate;
  if(dur>b.duration+.001){$('#editMessage').textContent='Choose a shorter length for this sound.';$('#snap').value='0';return}
- const a=Math.max(0,Math.min(+$('#clipIn').value,b.duration-dur));
+ const a=clamp(Math.round(+$('#clipIn').value*b.sampleRate),0,Math.max(0,b.length-size))/b.sampleRate;
  $('#clipIn').value=a;$('#clipOut').value=a+dur;$('#editMessage').textContent='';$('#mode').value='loop';trimChanged('snap')
 };
 function selection(){
  const {p,b,sr}=editData,begin=Math.min(b.length-1,Math.round(+$('#clipIn').value*sr));
  const end=Math.min(b.length,Math.round(+$('#clipOut').value*sr));
- const frames=Math.max(1,end-begin),loop=$('#mode').value==='loop',rawBeats=frames/sr*p.bpm/60;
+ const snapped=+$('#snap').value;
+ const frames=snapped?Math.min(b.length-begin,Math.round(snapped*60*sr/p.bpm)):Math.max(1,end-begin),loop=$('#mode').value==='loop',rawBeats=frames/sr*p.bpm/60;
  const beats=loop&&Math.abs(rawBeats-Math.round(rawBeats))<.012?Math.round(rawBeats):0;
  const name=$('#clipName').value.trim()||p.name,level=+$('#clipVol').value/100;
- const shape=makePeaks(b.getChannelData(0).subarray(begin,end));
+ const shape=makePeaks(b.getChannelData(0).subarray(begin,begin+frames));
  return {begin,frames,level,loop,name,beats,shape}
 }
 $('#preview').onclick=()=>{
